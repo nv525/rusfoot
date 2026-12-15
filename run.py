@@ -44,7 +44,20 @@ def main() -> int:
     )
     parser.add_argument("--deploy", action="store_true", help="опубликовать на GitHub Pages")
     parser.add_argument("--no-site", action="store_true", help="не пересобирать сайт")
+    parser.add_argument(
+        "--setup-bot",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="TOKEN",
+        help="настроить кнопку меню и описание Telegram-бота (токен от BotFather)",
+    )
     args = parser.parse_args()
+
+    if args.setup_bot is not None:
+        import setup_bot
+
+        return setup_bot.main(args.setup_bot or None)
 
     cfg = Config()
     setup_logging(cfg)

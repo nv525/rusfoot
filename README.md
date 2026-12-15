@@ -88,8 +88,15 @@ run.bat --deploy
 ## Telegram Mini App
 
 1. В [@BotFather](https://t.me/BotFather): `/newbot` → получить токен и ссылку на бота.
-2. Там же: `/newapp` (или `/setmenubutton`) → указать бота и URL `https://nv525.github.io/rusfoot/`.
+2. Там же: `/setmenubutton` → выбрать бота → вставить `https://nv525.github.io/rusfoot/` → задать название кнопки.
 3. Открыть бота → кнопка меню слева от поля ввода запускает приложение.
+
+Если с компьютера есть доступ к api.telegram.org, шаг 2 можно сделать скриптом (он же пропишет описания):
+
+```bat
+run.bat --setup-bot 123456789:AAH...
+run.bat --setup-bot            :: повторно, токен уже сохранён в data/bot_token.txt
+```
 
 Бэкенд не нужен: приложение полностью статическое, токен бота нигде не используется.
 
