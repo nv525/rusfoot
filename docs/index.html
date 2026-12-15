@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1116">
+  <title>Русские за границей</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-main">
+      <h1>Русские за границей</h1>
+      <p class="topbar-sub">
+        <span id="season-chip" class="chip hidden"></span>
+        <span id="updated"></span>
+      </p>
+    </div>
+  </header>
+
+  <section class="controls">
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.5 10.9l4.3 4.3 1.4-1.4-4.3-4.3A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></svg>
+      <input id="search" type="search" inputmode="search" autocomplete="off" placeholder="Имя, фамилия или клуб">
+    </div>
+    <div class="filters">
+      <select id="country" aria-label="Страна"></select>
+      <select id="league" aria-label="Турнир"></select>
+      <select id="position" aria-label="Амплуа"></select>
+    </div>
+    <div class="toolbar">
+      <span id="count" class="count"></span>
+      <label class="sort">
+        <span>Сортировка</span>
+        <select id="sort">
+          <option value="minutes">по минутам</option>
+          <option value="goals">по голам</option>
+          <option value="assists">по передачам</option>
+          <option value="apps">по матчам</option>
+          <option value="name">по имени</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <main id="list" class="list"></main>
+  <p id="empty" class="empty hidden">Ничего не найдено</p>
+
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-panel">
+      <button id="sheet-close" class="sheet-close" aria-label="Закрыть">✕</button>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    Данные: <a href="https://www.transfermarkt.world" target="_blank" rel="noopener">Transfermarkt</a> · статистика текущего сезона по клубным турнирам
+  </footer>
+
+  <script src="app.js?v=1"></script>
+</body>
+</html>

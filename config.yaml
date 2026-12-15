@@ -1,0 +1,36 @@
+# RusFoot — статистика российских футболистов за пределами России
+#
+# Сезон определяется автоматически: у каждого игрока берётся сезон его
+# последнего сыгранного клубного матча, поэтому при старте нового сезона
+# ничего менять не нужно.
+
+source:
+  # transfermarkt.world — русскоязычное зеркало (имена, клубы, лиги на русском)
+  base_url: "https://www.transfermarkt.world"
+  delay_seconds: 1.0      # пауза между запросами (вежливость + защита от бана)
+  timeout: 60
+  retries: 3
+
+filters:
+  citizenship_id: 141     # гражданство: Россия
+  excluded_countries:     # страна клуба: Россия и Крым (крымские клубы играют в системе РФС)
+    - 141
+    - 278
+  divisions: [1, 2, 3, 4, 5, 6]   # только взрослые дивизионы (без юношеских/резервных)
+
+cache:
+  dir: "data/cache"
+  discovery_ttl_days: 30   # список игроков обновляем раз в месяц (трансферы)
+  stats_ttl_hours: 6       # статистику перезапрашиваем при каждом прогоне реже, чем раз в 6 часов
+  competitions_ttl_days: 180
+
+site:
+  dir: "docs"              # GitHub Pages умеет отдавать только корень или /docs
+  photo_height: 200        # высота фото в пикселях
+  repo: "nv525/rusfoot"    # GitHub-репозиторий для Pages
+  branch: "main"
+
+paths:
+  database: "data/rusfoot.sqlite3"
+  photos: "data/photos"
+  logs: "data/logs"
