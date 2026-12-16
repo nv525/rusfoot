@@ -1,0 +1,32 @@
+name: Диагностика
+
+# Временный workflow: смотрим, что Transfermarkt отдаёт запускам из GitHub.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Запрос к Transfermarkt
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          for host in www.transfermarkt.world www.transfermarkt.com; do
+            echo "=== $host ==="
+            file="tm-$host.html"
+            code=$(curl -sS -o "$file" -w "%{http_code}" --max-time 60 \
+              -A "$UA" \
+              -H "Accept-Language: ru-RU,ru;q=0.9,en;q=0.5" \
+              "https://$host/detailsuche/spielerdetail/suche" || echo "curl-failed")
+            echo "HTTP $code, bytes: $(wc -c < "$file")"
+            grep -o "<title[^>]*>[^<]*</title>" "$file" | head -1
+            echo "form lines: $(grep -c 'id=\"spieler-detail-suche\"' "$file" || true)"
+            echo "just-a-moment: $(grep -ci 'just a moment' "$file" || true)"
+            echo "denied: $(grep -ci 'access denied' "$file" || true)"
+            echo "sourcepoint: $(grep -ci 'sourcepoint' "$file" || true)"
+            echo "---HEAD---"
+            head -c 900 "$file" | tr '\n' ' '
+            echo
+            echo "---END---"
+          done

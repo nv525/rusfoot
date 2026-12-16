@@ -99,6 +99,11 @@ class TmClient:
         raise last_error or RuntimeError(f"не удалось выполнить запрос {url}")
 
     # ---------------------------------------------------------------- public
+    def get_page(self, path: str) -> tuple[int, str]:
+        """Статус и HTML страницы (нужен для диагностики заглушек/блокировок)."""
+        resp = self._request("GET", path)
+        return resp.status_code, resp.text
+
     def get_html(self, path: str) -> str:
         return self._request("GET", path).text
 

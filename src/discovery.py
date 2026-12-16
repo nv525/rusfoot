@@ -35,10 +35,16 @@ def _clean(value: str | None) -> str | None:
 
 def load_form(client: TmClient) -> tuple[dict[str, str], list[tuple[str, str]]]:
     """Считывает поля поисковой формы и список стран."""
-    soup = BeautifulSoup(client.get_html(FORM_PATH), "html.parser")
+    status, html = client.get_page(FORM_PATH)
+    soup = BeautifulSoup(html, "html.parser")
     form = soup.find("form", id="spieler-detail-suche")
     if form is None:
-        raise RuntimeError("Не найдена форма расширенного поиска — изменилась вёрстка Transfermarkt")
+        title = soup.title.get_text(strip=True) if soup.title else ""
+        raise RuntimeError(
+            "Не найдена форма расширенного поиска: "
+            f"HTTP {status}, заголовок «{title}», {len(html)} байт. "
+            "Похоже, Transfermarkt отдал заглушку или страницу блокировки."
+        )
 
     fields: dict[str, str] = {}
     for el in form.find_all(["input", "select"]):
