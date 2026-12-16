@@ -32,7 +32,10 @@ SEED = {
     "KLUB": "Клубный чемпионат мира",
 }
 
-BAD_TITLES = {"", "Соревнования", "Error", "Transfermarkt", "Матчи дня"}
+BAD_TITLES = {"", "Соревнования", "Error", "Transfermarkt", "Матчи дня", "JavaScript is disabled", "Access denied", "Just a moment..."}
+
+# страница-заглушка CloudFront короче реальной страницы турнира
+MIN_PAGE_BYTES = 2000
 
 # хвост вида "2026" или "26/27" в заголовке страницы
 SEASON_TAIL = re.compile(r"\s+\d{4}$|\s+\d{2}/\d{2}$")
@@ -76,11 +79,14 @@ class CompetitionNames:
             return
         for code, name in (payload.get("names") or {}).items():
             cleaned = clean_name(name)
+            # заголовки страниц-заглушек CloudFront («JavaScript is disabled»)
+            # в кэш не пускаем
             if cleaned:
                 self.names[code] = cleaned
-            elif code not in self.names:
-                self.names[code] = name
         self.resolved.update(payload.get("resolved") or {})
+        # если название не пережило чистку, метку «уже уточняли» тоже снимаем
+        for code in [c for c in self.resolved if c not in self.names]:
+            self.resolved.pop(code, None)
 
     def save(self) -> None:
         if not self._dirty:
@@ -116,44 +122,35 @@ class CompetitionNames:
         return clean_name(title.group(1))
 
     def resolve(self, code: str, force: bool = False) -> str:
-        """Достаёт название турнира по коду (с кэшем)."""
+        """Достаёт название турнира по коду (с кэшем).
+
+        Сначала спрашиваем JSON-API: он открыт с любого IP и отдаёт название
+        на русском. HTML-страница — только запасной вариант, когда API молчит.
+        """
         if not code:
             return code
         if not force:
             cached_at = self.resolved.get(code)
             if cached_at and time.time() - float(cached_at) < self.ttl:
                 return self.get(code)
+
+        if self._resolve_api([code]):
+            self.resolved[code] = time.time()
+            self._dirty = True
+            return self.get(code)
+
         try:
             html = self.client.get_html(f"/x/startseite/wettbewerb/{code}")
         except Exception as exc:  # не критично — покажем код
             log.warning("турнир %s: %s", code, exc)
             self.failed += 1
             return self.get(code)
-        name = self._clean_title(html)
+        name = self._clean_title(html) if len(html) >= MIN_PAGE_BYTES else None
         self.resolved[code] = time.time()
         self._dirty = True
         if name:
             self.names[code] = name
         return self.get(code)
-
-    def resolve_all(self, codes: list[str], force: bool = False) -> None:
-        pending = [
-            code
-            for code in codes
-            if code and (force or not self.resolved.get(code) or time.time() - float(self.resolved[code]) >= self.ttl)
-        ]
-        if not pending:
-            return
-        log.info("уточняю названия турниров: %d", len(pending))
-        if self._resolve_api(pending):
-            for code in pending:
-                self.resolved[code] = time.time()
-            self._dirty = True
-            return
-        for index, code in enumerate(pending, 1):
-            self.resolve(code, force=force)
-            if index % 20 == 0:
-                log.info("  турниры: %d/%d", index, len(pending))
 
     def _resolve_api(self, codes: list[str]) -> bool:
         """Названия из JSON-API: пачками, без загрузки HTML-страниц."""
