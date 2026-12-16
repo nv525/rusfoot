@@ -47,8 +47,9 @@
 run.bat
 ```
 
-`run.bat` сам создаст `.venv`, поставит зависимости и запустит сборку. Первый запуск идёт 30–40 минут:
-около тысячи запросов к Transfermarkt с паузой 1 секунда, чтобы не получить бан.
+`run.bat` сам создаст `.venv`, поставит зависимости и запустит сборку. Первый запуск идёт 20–30 минут:
+около 330 запросов к поиску Transfermarkt с паузой, чтобы не получить бан, и по одному запросу
+к API на игрока. Повторные запуски быстрее: список игроков кэшируется на неделю, статистика — на 6 часов.
 
 Полезные варианты:
 
@@ -58,7 +59,22 @@ run.bat --only-country 157,81     :: только Испания и Казахс
 run.bat --force-discovery         :: заново собрать список игроков
 run.bat --force-stats             :: заново запросить статистику
 run.bat --deploy                  :: собрать и опубликовать на GitHub Pages
+run.bat --browser                 :: читать страницы через headless-браузер
 ```
+
+С домашнего интернета Transfermarkt отдаёт страницы обычным запросам. С IP облачных
+раннеров (GitHub Actions) сайт закрыт AWS WAF, поэтому там нужен `--browser`
+(или переменная окружения `RUSFOOT_BROWSER=1`): Playwright открывает сайт, проходит
+JS-челлендж и дальше страница сама делает запросы с полученной cookie.
+
+```bat
+.venv\Scripts\pip install playwright
+.venv\Scripts\python -m playwright install chromium
+run.bat --browser
+```
+
+Статистика и рыночная стоимость берутся из JSON-API Transfermarkt (он не закрыт защитой),
+поэтому браузер нужен только для списка игроков и названий турниров.
 
 Если Transfermarkt ограничит доступ (403/429), скрипт подождёт и повторит запрос, а при неудаче остановится
 с понятным сообщением. Весь прогресс кэшируется в `data/cache`, поэтому повторный запуск продолжит с места остановки.
@@ -69,6 +85,7 @@ run.bat --deploy                  :: собрать и опубликовать 
 config.yaml          настройки (страны, дивизионы, задержки, топ-лиги, репозиторий)
 run.py               точка входа
 src/tm.py            HTTP-клиент: троттлинг, ретраи, детект блокировки
+src/browser.py       тот же клиент через headless-браузер (обход защиты CloudFront)
 src/discovery.py     поиск игроков через расширенный поиск Transfermarkt
 src/stats.py         агрегация статистики по сезону
 src/values.py        рыночная стоимость и её последнее изменение
@@ -77,8 +94,8 @@ src/store.py         SQLite-хранилище
 src/build_site.py    генерация docs/ (JSON + фото + гербы + фронтенд)
 src/deploy.py        публикация на GitHub Pages
 setup_bot.py         настройка кнопки меню и описаний Telegram-бота
-schedule.ps1         задача Планировщика Windows: обновление по понедельникам
-.github/workflows/   ручной запуск и self-hosted раннер
+schedule.ps1         необязательное расписание на своём компьютере
+.github/workflows/   еженедельное обновление в GitHub Actions
 webapp/              исходники Mini App (index.html, app.js, styles.css)
 docs/                собранный сайт (его и отдаёт GitHub Pages)
 data/                кэш, база, логи (в git не попадает)
@@ -120,7 +137,29 @@ Username бота для ссылок «Поделиться» задаётся 
 
 ## Обновление данных
 
-**Еженедельно по понедельникам в 00:00 по местному времени (Новосибирск, UTC+7)** — задача Планировщика Windows:
+**Каждый понедельник в 00:00 по Новосибирску** данные обновляет GitHub Actions
+(`.github/workflows/update.yml`, cron `0 17 * * 0` UTC). Компьютер может быть выключен:
+раннер сам ставит зависимости и Chromium, собирает данные, коммитит `docs/` и пушит в `main`.
+
+Запустить принудительно:
+
+* на GitHub — вкладка **Actions** → «Обновление данных» → **Run workflow**;
+* локально — `run.bat --deploy` (сайт обновится через минуту после пуша).
+
+### Как обходится защита Transfermarkt
+
+Сайт закрыт AWS WAF: обычный HTTP-запрос с IP облачного раннера получает `202` с пустым
+телом (проверено и для `transfermarkt.world`, и для `transfermarkt.com`). Workflow запускает
+этот же код с `--browser`: Playwright открывает страницу расширенного поиска, браузер
+выполняет JS-челлендж и получает cookie `aws-waf-token`, после чего страница сама делает
+все запросы. Статистика, рыночная стоимость и названия турниров забираются из
+JSON-API `tmapi.transfermarkt.technology`, который открыт напрямую и без защиты — поэтому
+через браузер идёт только поиск игроков (около 250 страниц, 2–3 минуты).
+
+Если GitHub когда-нибудь заблокирует и это, останется ручной `run.bat --deploy`
+(или self-hosted runner — переменная репозитория `RUNNER`).
+
+### Свой компьютер (необязательно)
 
 ```bat
 powershell -ExecutionPolicy Bypass -File schedule.ps1
@@ -133,17 +172,6 @@ Start-ScheduledTask -TaskName "RusFoot - обновление данных"
 powershell -ExecutionPolicy Bypass -File schedule.ps1 -Remove
 powershell -ExecutionPolicy Bypass -File schedule.ps1 -Time 06:30   :: другое время
 ```
-
-**Принудительно** — `run.bat --deploy` в любой момент.
-
-### Почему не GitHub Actions по расписанию
-
-Запуски на `ubuntu-latest` получают от Transfermarkt `403 Request blocked` (CloudFront
-блокирует IP дата-центров GitHub) — проверено, блокируются и `transfermarkt.world`, и `transfermarkt.com`.
-Workflow в `.github/workflows/update.yml` оставлен для ручного запуска и для случая
-[self-hosted runner](https://docs.github.com/actions/hosting-your-own-runners):
-если установить раннер на этот компьютер, задать переменную репозитория `RUNNER` со значением
-`self-hosted`, то «Run workflow» будет выполняться на нём — с домашним IP, без блокировки.
 
 ## Ограничения
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from datetime import date
 from pathlib import Path
 
 from .config import Config
@@ -11,10 +12,21 @@ from .tm import TmClient
 
 log = logging.getLogger("rusfoot.stats")
 
-PERF_PATH = "/ceapi/performance-game/{player_id}"
+# внутренний JSON-эндпоинт: открыт и с домашнего IP, и с раннеров GitHub
+API = "https://tmapi.transfermarkt.technology/player/{player_id}/performance-game"
 
 # менять при изменении правил агрегации, чтобы кэш статистики пересчитался
-CACHE_VERSION = 3
+CACHE_VERSION = 4
+
+# сколько последних сезонов запрашивать: текущий и предыдущий.
+# seasonId у Transfermarkt — год начала сезона (2026 = «26/27» или «2026»).
+SEASONS_BACK = 1
+
+
+def _perf_url(player_id: str) -> str:
+    year = date.today().year
+    seasons = "&".join(f"seasonIds[]={year - back}" for back in range(SEASONS_BACK + 1))
+    return API.format(player_id=player_id) + "?" + seasons
 
 
 def _played(entry: dict) -> bool:
@@ -135,7 +147,7 @@ def get_stats(cfg: Config, client: TmClient, player_id: str, force: bool = False
         except (ValueError, OSError):
             pass
 
-    raw = client.get_json(PERF_PATH.format(player_id=player_id))
+    raw = client.get_json(_perf_url(player_id))
     if not raw:
         return None
     result = aggregate(raw)

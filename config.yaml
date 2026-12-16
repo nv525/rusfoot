@@ -20,7 +20,7 @@ filters:
 
 cache:
   dir: "data/cache"
-  discovery_ttl_days: 30   # список игроков обновляем раз в месяц (трансферы)
+  discovery_ttl_days: 7    # список игроков обновляем раз в неделю (трансферы)
   stats_ttl_hours: 6       # статистику перезапрашиваем при каждом прогоне реже, чем раз в 6 часов
   competitions_ttl_days: 180
   values_ttl_days: 7       # рыночная стоимость меняется нечасто

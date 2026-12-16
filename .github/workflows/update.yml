@@ -1,13 +1,13 @@
 name: Обновление данных
 
-# ВНИМАНИЕ: запуски на ubuntu-latest получают от Transfermarkt 403 (CloudFront
-# блокирует IP дата-центров GitHub), поэтому еженедельное расписание живёт в
-# Планировщике Windows (schedule.ps1), а не здесь.
-#
-# Этот workflow нужен для ручного прогона на своём раннере: установите
-# self-hosted runner, задайте переменную репозитория RUNNER с его метками
-# (например, self-hosted) — и «Run workflow» будет выполняться на нём.
+# Каждый понедельник 00:00 по Новосибирску (UTC+7) = воскресенье 17:00 UTC.
+# Страницы Transfermarkt закрыты AWS WAF (CloudFront): обычные запросы с IP
+# облачных раннеров получают 202 с пустым телом. Поэтому HTML читает
+# headless-браузер Playwright (он проходит JS-челлендж и получает cookie
+# aws-waf-token), а JSON-API и картинки запрашиваются напрямую.
 on:
+  schedule:
+    - cron: "0 17 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -19,10 +19,13 @@ concurrency:
 
 jobs:
   update:
+    # по умолчанию — облачный раннер; можно переопределить переменной
+    # репозитория RUNNER (например, self-hosted), если GitHub заблокируют
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     env:
       PYTHONIOENCODING: utf-8
+      RUSFOOT_BROWSER: "1"
     steps:
       - name: Код
         uses: actions/checkout@v4
@@ -34,7 +37,20 @@ jobs:
           cache: pip
 
       - name: Зависимости
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install playwright
+
+      - name: Кэш браузера
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}
+          restore-keys: |
+            playwright-
+
+      - name: Chromium
+        run: python -m playwright install --with-deps chromium
 
       # Кэш Transfermarkt: список игроков и статистика переиспользуются между
       # прогонами, поэтому еженедельный запуск занимает минуты, а не полчаса.

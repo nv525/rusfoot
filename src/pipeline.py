@@ -60,21 +60,42 @@ def run(
     country_filter: list[str] | None = None,
     deploy: bool = False,
     build: bool = True,
+    use_browser: bool = False,
 ) -> None:
     cfg = Config()
     source = cfg.section("source")
-    client = TmClient(
+    api = TmClient(
         cfg.base_url,
         delay=source.get("delay_seconds", 1.0),
         timeout=source.get("timeout", 60),
         retries=source.get("retries", 3),
     )
+    # HTML-страницы закрыты CloudFront; в облаке их читает headless-браузер,
+    # а JSON-API и картинки качаются напрямую.
+    html = api
+    browser = None
+    if use_browser:
+        from .browser import BrowserClient
+
+        browser = BrowserClient(
+            cfg.base_url,
+            api=api,
+            timeout=source.get("timeout", 60),
+            retries=source.get("retries", 3),
+        )
+        html = browser
     store = Store(cfg.path_for("database"))
-    names = CompetitionNames(cfg, client)
+    names = CompetitionNames(cfg, api)
     run_started = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     log.info("=== 1. Поиск игроков ===")
-    found = discover(cfg, client, force=force_discovery, country_filter=country_filter)
+    found = discover(cfg, html, force=force_discovery, country_filter=country_filter)
+    if not limit and not country_filter and len(found) < 100:
+        raise RuntimeError(
+            f"Поиск вернул подозрительно мало игроков ({len(found)}). "
+            "Скорее всего Transfermarkt отдал заглушку вместо результатов — "
+            "сайт не обновлён, данные остались прежними."
+        )
 
     for player in found.values():
         names.add(player.get("league_id"), player.get("league"))
@@ -89,7 +110,7 @@ def run(
     started = time.time()
     for index, player in enumerate(items, 1):
         pid = player["id"]
-        stats = get_stats(cfg, client, pid, force=force_stats)
+        stats = get_stats(cfg, api, pid, force=force_stats)
         if not stats or stats.get("apps", 0) <= 0:
             skipped += 1
             continue
@@ -97,7 +118,7 @@ def run(
             skipped += 1
             continue
 
-        value = get_value(cfg, client, pid, force=force_stats)
+        value = get_value(cfg, api, pid, force=force_stats)
         first, last = split_name(player.get("name", ""))
         season_id = stats.get("season_id")
         record = {
@@ -157,6 +178,11 @@ def run(
             )
 
     names.save()
+    if not limit and not processed:
+        raise RuntimeError(
+            "Не удалось собрать статистику ни по одному игроку — похоже, изменился API "
+            "Transfermarkt. Сайт не пересобран."
+        )
     if not limit:
         removed = store.prune_before(run_started)
         if removed:
@@ -166,7 +192,7 @@ def run(
 
     log.info("=== 3. Сборка сайта ===")
     if build:
-        build_site(cfg, store, client)
+        build_site(cfg, store, html)
     else:
         log.info("сборка сайта пропущена (--no-site)")
 
@@ -176,5 +202,11 @@ def run(
 
         deploy_site(cfg, log)
 
+    if browser is not None:
+        browser.close()
     store.close()
-    log.info("готово: игроков в отчёте %d, запросов к сайту %d", processed, client.requests_made)
+    log.info(
+        "готово: игроков в отчёте %d, запросов к сайту %d",
+        processed,
+        api.requests_made + (getattr(html, "requests_made", 0) if html is not api else 0),
+    )

@@ -8,11 +8,16 @@ import json
 import logging
 import re
 import time
+import urllib.parse
 
 from .config import Config
 from .tm import TmClient
 
 log = logging.getLogger("rusfoot.competitions")
+
+# JSON-API отдаёт названия турниров на русском одной пачкой — без загрузки страниц
+API = "https://tmapi.transfermarkt.technology/competitions"
+API_BATCH = 40
 
 # базовый набор, чтобы не ходить в сеть за самым частым
 SEED = {
@@ -140,7 +145,37 @@ class CompetitionNames:
         if not pending:
             return
         log.info("уточняю названия турниров: %d", len(pending))
+        if self._resolve_api(pending):
+            for code in pending:
+                self.resolved[code] = time.time()
+            self._dirty = True
+            return
         for index, code in enumerate(pending, 1):
             self.resolve(code, force=force)
             if index % 20 == 0:
                 log.info("  турниры: %d/%d", index, len(pending))
+
+    def _resolve_api(self, codes: list[str]) -> bool:
+        """Названия из JSON-API: пачками, без загрузки HTML-страниц."""
+        ok = False
+        for start in range(0, len(codes), API_BATCH):
+            chunk = codes[start:start + API_BATCH]
+            query = "&".join("ids[]=" + urllib.parse.quote(code) for code in chunk)
+            try:
+                raw = self.client.get_json(f"{API}?{query}")
+            except Exception as exc:  # noqa: BLE001 — сеть/блокировка
+                log.warning("названия турниров через API: %s", str(exc)[:160])
+                continue
+            rows = (raw or {}).get("data") or []
+            if not isinstance(rows, list):
+                continue
+            ok = True
+            for row in rows:
+                code = row.get("id")
+                if not code:
+                    continue
+                name = clean_name(row.get("name")) or clean_name(row.get("shortName"))
+                if name:
+                    self.names[code] = name
+                    self._dirty = True
+        return ok

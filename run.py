@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,11 @@ def main() -> int:
     parser.add_argument("--deploy", action="store_true", help="опубликовать на GitHub Pages")
     parser.add_argument("--no-site", action="store_true", help="не пересобирать сайт")
     parser.add_argument(
+        "--browser",
+        action="store_true",
+        help="читать страницы через headless-браузер (нужно на IP облачных раннеров)",
+    )
+    parser.add_argument(
         "--setup-bot",
         nargs="?",
         const="",
@@ -64,6 +70,7 @@ def main() -> int:
     log = logging.getLogger("rusfoot")
 
     countries = [c.strip() for c in (args.only_country or "").split(",") if c.strip()]
+    use_browser = args.browser or os.environ.get("RUSFOOT_BROWSER") == "1"
     try:
         run(
             force_discovery=args.force_discovery,
@@ -72,6 +79,7 @@ def main() -> int:
             country_filter=countries or None,
             deploy=args.deploy,
             build=not args.no_site,
+            use_browser=use_browser,
         )
     except KeyboardInterrupt:
         log.warning("прервано пользователем — прогресс сохранён в кэше")
