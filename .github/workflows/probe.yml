@@ -21,7 +21,7 @@ jobs:
             local size
             size=$(wc -c < /tmp/page.html 2>/dev/null || echo 0)
             local title
-            title=$(grep -o "<title[^>]*>[^<]*</title>" /tmp/page.html 2>/dev/null | head -1 | sed 's/<[^>]*>//g' | head -c 80)
+            title=$(grep -oi "<title[^>]*>[^<]*</title>" /tmp/page.html 2>/dev/null | head -1 | sed 's/<[^>]*>//g' | head -c 80 || true)
             local form="no"
             if grep -q 'id="spieler-detail-suche"' /tmp/page.html 2>/dev/null; then form="YES"; fi
             echo "$code | ${size}b | form=$form | $title | $url"
