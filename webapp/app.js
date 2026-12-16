@@ -12,6 +12,7 @@ const state = {
   country: "",
   league: "",
   position: "",
+  topOnly: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -19,8 +20,14 @@ const listEl = el("list");
 const sheetEl = el("sheet");
 const sheetBody = el("sheet-body");
 const emptyEl = el("empty");
+const errorEl = el("error");
+const skeletonEl = el("skeleton");
 
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+const STALE_DAYS = 14;
+const MIN_MINUTES_FOR_RATE = 300;
+let bound = false;
 
 /* ------------------------------------------------------------ утилиты */
 
@@ -56,7 +63,47 @@ const plural = (n, one, few, many) => {
   return many;
 };
 
-const matchesLabel = (n) => `${n} ${plural(n, "матч", "матча", "матчей")}`;
+/* «35 млн €», «7,5 млн €», «500 тыс €» */
+function money(value) {
+  if (value == null || !isFinite(value)) return "";
+  const abs = Math.abs(value);
+  if (abs >= 1e9) {
+    return `${(value / 1e9).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} млрд €`;
+  }
+  if (abs >= 1e6) {
+    return `${(value / 1e6).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} млн €`;
+  }
+  if (abs >= 1e3) {
+    return `${Math.round(value / 1e3).toLocaleString("ru-RU")} тыс €`;
+  }
+  return `${value.toLocaleString("ru-RU")} €`;
+}
+
+function deltaHtml(player) {
+  const value = player.value;
+  const prev = player.value_prev;
+  if (value == null || prev == null) return "";
+  const diff = value - prev;
+  if (!diff) return `<span class="delta flat">без изменений</span>`;
+  const cls = diff > 0 ? "up" : "down";
+  const sign = diff > 0 ? "+" : "−";
+  return `<span class="delta ${cls}">${sign}${money(Math.abs(diff))}</span>`;
+}
+
+function shortDate(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function toast(text) {
+  const node = document.createElement("div");
+  node.className = "toast";
+  node.textContent = text;
+  document.body.appendChild(node);
+  setTimeout(() => node.remove(), 2200);
+}
 
 /* --------------------------------------------------------- тема Telegram */
 
@@ -110,6 +157,10 @@ function buildFilters() {
   fillSelect(el("country"), countries, "Все страны");
   fillSelect(el("league"), leagues, "Все турниры");
   fillSelect(el("position"), positions, "Все амплуа");
+
+  const topCount = state.all.filter((p) => p.top_league).length;
+  el("top-count").textContent = topCount ? String(topCount) : "";
+  el("top-chip").classList.toggle("hidden", topCount === 0);
 }
 
 const SORTERS = {
@@ -117,6 +168,12 @@ const SORTERS = {
   goals: (a, b) => b.goals - a.goals || b.assists - a.assists || a.minutes - b.minutes,
   assists: (a, b) => b.assists - a.assists || b.goals - a.goals,
   apps: (a, b) => b.apps - a.apps || b.minutes - a.minutes,
+  value: (a, b) => (b.value || 0) - (a.value || 0) || b.minutes - a.minutes,
+  ga90: (a, b) => {
+    const left = a.metrics && a.metrics.ga_per_90 != null ? a.metrics.ga_per_90 : -1;
+    const right = b.metrics && b.metrics.ga_per_90 != null ? b.metrics.ga_per_90 : -1;
+    return right - left || b.goals - a.goals;
+  },
   name: (a, b) => a.full.localeCompare(b.full, "ru"),
 };
 
@@ -126,20 +183,33 @@ function matchesQuery(player, query) {
   return haystack.includes(query);
 }
 
+function logoHtml(player, cssClass) {
+  if (!player.club_logo) return "";
+  return `<img class="${cssClass}" src="${esc(player.club_logo)}" alt="" width="16" height="16" loading="lazy">`;
+}
+
 function cardHtml(player) {
   const photo = player.photo
     ? `<img class="avatar" src="${esc(player.photo)}" alt="${esc(player.full)}" loading="lazy" width="56" height="56">`
     : `<div class="avatar-placeholder">${esc(initial(player.full))}</div>`;
   const meta = [player.position, player.country, player.season].filter(Boolean).join(" · ");
   const club = [player.club, player.league].filter(Boolean).join(" · ");
+  const value = player.value != null
+    ? `<div class="card-value">${esc(money(player.value))}</div>${deltaHtml(player)}`
+    : "";
   return `
-    <article class="card" data-id="${esc(player.id)}" role="button" tabindex="0">
+    <article class="card" data-id="${esc(player.id)}" role="button" tabindex="0" aria-label="${esc(
+      player.full
+    )}">
       ${photo}
       <div class="card-main">
         <div class="card-name">${esc(player.full)}</div>
-        <div class="card-sub">${esc(club)}</div>
+        <div class="card-sub">${logoHtml(player, "club-logo")}<span class="card-sub-text">${esc(
+          club
+        )}</span></div>
         <div class="card-meta">${esc(meta)}</div>
       </div>
+      <div class="card-side">${value}</div>
       <div class="stats">
         <div class="stat"><b>${player.apps}</b><span>матчи</span></div>
         <div class="stat"><b>${player.goals}</b><span>голы</span></div>
@@ -152,6 +222,7 @@ function cardHtml(player) {
 function render() {
   const query = state.query.trim().toLowerCase();
   const rows = state.all.filter((player) => {
+    if (state.topOnly && !player.top_league) return false;
     if (state.country && player.country !== state.country) return false;
     if (state.league && player.league !== state.league) return false;
     if (state.position && player.position !== state.position) return false;
@@ -218,13 +289,41 @@ function sheetHtml(player) {
          </div>`
       : "";
 
+  const hasValue = player.value != null;
+  const valueBlock = hasValue
+    ? `<div class="value-row">
+         <span class="value-main">${esc(money(player.value))}</span>
+         ${deltaHtml(player)}
+         ${
+           player.value_date
+             ? `<span class="value-date">изменено ${esc(shortDate(player.value_date))}</span>`
+             : ""
+         }
+       </div>`
+    : "";
+
+  const metrics = player.metrics || {};
+  const perMatch =
+    metrics.min_per_match != null
+      ? `${metrics.min_per_match.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}`
+      : "—";
+  const ga90 =
+    metrics.ga_per_90 != null
+      ? metrics.ga_per_90.toLocaleString("ru-RU", { maximumFractionDigits: 2 })
+      : "—";
+  const ga90Hint =
+    metrics.ga_per_90 == null
+      ? ` title="меньше ${MIN_MINUTES_FOR_RATE} минут — показатель не считается"`
+      : "";
+
   return `
     <div class="player-head">
       ${photo}
       <div>
         <h2>${esc(player.full)}</h2>
-        <p>${esc(club)}</p>
+        <p>${logoHtml(player, "club-logo club-logo-lg")}${esc(club)}</p>
         <p>${esc([player.position, seasonText].filter(Boolean).join(" · "))}</p>
+        ${valueBlock}
       </div>
     </div>
     <div class="tiles">
@@ -232,6 +331,10 @@ function sheetHtml(player) {
       <div class="tile"><b>${player.goals}</b><span>голы</span></div>
       <div class="tile"><b>${player.assists}</b><span>ассисты</span></div>
       <div class="tile"><b>${player.minutes.toLocaleString("ru-RU")}</b><span>минуты</span></div>
+    </div>
+    <div class="metrics">
+      <div class="metric"><b>${esc(perMatch)}</b><span>минут за матч</span></div>
+      <div class="metric"><b${ga90Hint}>${esc(ga90)}</b><span>гол+пас за 90</span></div>
     </div>
     <div class="section-title">По турнирам</div>
     <table class="table">
@@ -250,11 +353,14 @@ function sheetHtml(player) {
       </tbody>
     </table>
     ${ntText}
-    ${
-      player.url
-        ? `<a class="tm-link" href="${esc(player.url)}" target="_blank" rel="noopener">Профиль на Transfermarkt</a>`
-        : ""
-    }`;
+    <div class="actions">
+      <button class="share" type="button" data-share="${esc(player.id)}">Поделиться</button>
+      ${
+        player.url
+          ? `<a class="tm-link" href="${esc(player.url)}" target="_blank" rel="noopener">Профиль на Transfermarkt</a>`
+          : ""
+      }
+    </div>`;
 }
 
 function openSheet(playerId) {
@@ -272,6 +378,56 @@ function closeSheet() {
   sheetEl.classList.add("hidden");
   document.body.classList.remove("no-scroll");
   updateBackButton();
+}
+
+/* ------------------------------------------------------------- шаринг */
+
+function shareLink(player) {
+  const bot = state.meta && state.meta.bot;
+  if (bot) return `https://t.me/${bot}?startapp=p${player.id}`;
+  return `${location.origin}${location.pathname}?p=${player.id}`;
+}
+
+function sharePlayer(playerId) {
+  const player = state.all.find((p) => p.id === playerId);
+  if (!player) return;
+  const link = shareLink(player);
+  const text = `${player.full} — Русские за границей`;
+  haptic();
+
+  if (tg && tg.openTelegramLink) {
+    try {
+      tg.openTelegramLink(
+        `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`
+      );
+      return;
+    } catch (_) {}
+  }
+  if (navigator.share) {
+    navigator.share({ title: text, url: link }).catch(() => {});
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard
+      .writeText(link)
+      .then(() => toast("Ссылка скопирована"))
+      .catch(() => toast(link));
+    return;
+  }
+  toast(link);
+}
+
+/* -------------------------------------------------- ссылка на игрока */
+
+function requestedPlayerId() {
+  const params = new URLSearchParams(location.search);
+  let raw = params.get("p") || params.get("startapp") || "";
+  if (!raw && tg && tg.initDataUnsafe) {
+    raw = tg.initDataUnsafe.start_param || "";
+  }
+  raw = String(raw).trim();
+  if (/^p\d+$/.test(raw)) return raw.slice(1);
+  return /^\d+$/.test(raw) ? raw : "";
 }
 
 /* ------------------------------------------------------------- события */
@@ -308,6 +464,15 @@ function bind() {
     render();
   });
 
+  const topChip = el("top-chip");
+  topChip.addEventListener("click", () => {
+    state.topOnly = !state.topOnly;
+    topChip.classList.toggle("on", state.topOnly);
+    topChip.setAttribute("aria-pressed", state.topOnly ? "true" : "false");
+    haptic();
+    render();
+  });
+
   listEl.addEventListener("click", (event) => {
     const card = event.target.closest(".card");
     if (card) openSheet(card.dataset.id);
@@ -324,8 +489,17 @@ function bind() {
   sheetEl.addEventListener("click", (event) => {
     if (event.target === sheetEl) closeSheet();
   });
+  sheetBody.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-share]");
+    if (button) sharePlayer(button.dataset.share);
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeSheet();
+  });
+
+  el("retry").addEventListener("click", () => {
+    errorEl.classList.add("hidden");
+    init();
   });
 
   if (tg && tg.BackButton) {
@@ -355,7 +529,18 @@ function renderHeader() {
       year: "numeric",
     });
     updated.textContent = `Обновлено ${text}`;
+
+    const ageDays = (Date.now() - date.getTime()) / 86400000;
+    if (ageDays > STALE_DAYS) el("stale-chip").classList.remove("hidden");
   }
+}
+
+async function loadData() {
+  const response = await fetch("data/players.json", { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = await response.json();
+  state.meta = payload;
+  state.all = (payload.players || []).slice();
 }
 
 async function init() {
@@ -368,24 +553,31 @@ async function init() {
     applyTelegramTheme();
   }
 
+  if (!bound) {
+    bind();
+    bound = true;
+  }
+
+  skeletonEl.classList.remove("hidden");
+  listEl.innerHTML = "";
+  emptyEl.classList.add("hidden");
+
   try {
-    const response = await fetch("data/players.json", { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const payload = await response.json();
-    state.meta = payload;
-    state.all = (payload.players || []).slice();
+    await loadData();
   } catch (error) {
-    listEl.innerHTML = "";
-    emptyEl.textContent = "Не удалось загрузить данные. Попробуйте позже.";
-    emptyEl.classList.remove("hidden");
+    skeletonEl.classList.add("hidden");
+    errorEl.classList.remove("hidden");
     console.error(error);
     return;
   }
 
+  skeletonEl.classList.add("hidden");
   buildFilters();
   renderHeader();
-  bind();
   render();
+
+  const wanted = requestedPlayerId();
+  if (wanted) openSheet(wanted);
 }
 
 if (document.readyState === "loading") {

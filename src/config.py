@@ -16,6 +16,9 @@ class Config:
     def section(self, name: str) -> dict:
         return dict(self.raw.get(name) or {})
 
+    def list_section(self, name: str) -> list:
+        return list(self.raw.get(name) or [])
+
     def path_for(self, key: str) -> Path:
         rel = (self.raw.get("paths") or {}).get(key)
         if not rel:

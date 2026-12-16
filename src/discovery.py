@@ -14,6 +14,7 @@ from .tm import TmClient
 
 log = logging.getLogger("rusfoot.discovery")
 
+CACHE_VERSION = 2
 FORM_PATH = "/detailsuche/spielerdetail/suche"
 
 POSITION_MAP = {
@@ -115,6 +116,11 @@ def parse_rows(html: str, base_url: str) -> tuple[list[dict], int]:
         if m:
             club_id = m.group(1)
 
+        club_logo = None
+        crest = club_cell.find("img", src=re.compile(r"/wappen/"))
+        if crest and crest.get("src"):
+            club_logo = crest["src"].replace("/verysmall/", "/medium/")
+
         league_link = club_cell.find("a", href=re.compile(r"/wettbewerb/[A-Z0-9]+"))
         league = _clean(league_link.get("title")) if league_link else None
         league_id = None
@@ -142,6 +148,7 @@ def parse_rows(html: str, base_url: str) -> tuple[list[dict], int]:
                 "age": age,
                 "club": club,
                 "club_id": club_id,
+                "club_logo": club_logo,
                 "league": league,
                 "league_id": league_id,
                 "country": country,
@@ -233,7 +240,10 @@ def discover(
         if cache_file.exists() and not force:
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
-                if time.time() - float(cached.get("ts", 0)) < ttl:
+                if (
+                    cached.get("v") == CACHE_VERSION
+                    and time.time() - float(cached.get("ts", 0)) < ttl
+                ):
                     data = cached
             except (ValueError, OSError):
                 data = None
@@ -251,7 +261,7 @@ def discover(
                             seen.add(player["id"])
                             found.append(player)
                 log.info("%s: %d", country_name, len(found))
-            data = {"ts": time.time(), "country": country_name, "players": found}
+            data = {"v": CACHE_VERSION, "ts": time.time(), "country": country_name, "players": found}
             cache_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
         for player in data["players"]:

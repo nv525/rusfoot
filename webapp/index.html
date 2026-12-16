@@ -4,9 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e1116">
+  <meta name="description" content="Статистика российских футболистов в клубах за пределами России: матчи, голы, передачи, минуты и стоимость.">
   <title>Русские за границей</title>
+  <link rel="icon" href="favicon.png" type="image/png">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="styles.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -15,6 +17,7 @@
       <p class="topbar-sub">
         <span id="season-chip" class="chip hidden"></span>
         <span id="updated"></span>
+        <span id="stale-chip" class="chip chip-warn hidden">данные устарели</span>
       </p>
     </div>
   </header>
@@ -29,6 +32,11 @@
       <select id="league" aria-label="Турнир"></select>
       <select id="position" aria-label="Амплуа"></select>
     </div>
+    <div class="chips">
+      <button id="top-chip" class="chip-btn" type="button" aria-pressed="false">
+        Топ-10 лиг<span id="top-count"></span>
+      </button>
+    </div>
     <div class="toolbar">
       <span id="count" class="count"></span>
       <label class="sort">
@@ -38,6 +46,8 @@
           <option value="goals">по голам</option>
           <option value="assists">по передачам</option>
           <option value="apps">по матчам</option>
+          <option value="value">по стоимости</option>
+          <option value="ga90">по Г+П за 90</option>
           <option value="name">по имени</option>
         </select>
       </label>
@@ -45,7 +55,20 @@
   </section>
 
   <main id="list" class="list"></main>
+
+  <div id="skeleton" class="list skeleton" aria-hidden="true">
+    <div class="card sk-card"><div class="sk-avatar"></div><div class="sk-lines"><i></i><i></i><i></i></div></div>
+    <div class="card sk-card"><div class="sk-avatar"></div><div class="sk-lines"><i></i><i></i><i></i></div></div>
+    <div class="card sk-card"><div class="sk-avatar"></div><div class="sk-lines"><i></i><i></i><i></i></div></div>
+    <div class="card sk-card"><div class="sk-avatar"></div><div class="sk-lines"><i></i><i></i><i></i></div></div>
+    <div class="card sk-card"><div class="sk-avatar"></div><div class="sk-lines"><i></i><i></i><i></i></div></div>
+  </div>
+
   <p id="empty" class="empty hidden">Ничего не найдено</p>
+  <div id="error" class="empty hidden">
+    <p>Не удалось загрузить данные.</p>
+    <button id="retry" class="retry" type="button">Повторить</button>
+  </div>
 
   <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
     <div class="sheet-panel">
@@ -58,6 +81,6 @@
     Данные: <a href="https://www.transfermarkt.world" target="_blank" rel="noopener">Transfermarkt</a> · статистика текущего сезона по клубным турнирам
   </footer>
 
-  <script src="app.js?v=1"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

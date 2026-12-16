@@ -5,6 +5,7 @@ data/cache/
 data/logs/
 data/*.sqlite3
 data/photos/
+data/bot_token.txt
 *.log
 .DS_Store
 Thumbs.db

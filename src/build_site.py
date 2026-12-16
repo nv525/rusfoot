@@ -1,4 +1,4 @@
-"""Генерация статического сайта (JSON + фото) для Telegram Mini App."""
+"""Генерация статического сайта (JSON + фото + гербы) для Telegram Mini App."""
 from __future__ import annotations
 
 import io
@@ -18,7 +18,10 @@ from .tm import TmClient
 
 log = logging.getLogger("rusfoot.site")
 
-ASSETS = ("index.html", "app.js", "styles.css")
+ASSETS = ("index.html", "app.js", "styles.css", "favicon.png")
+
+# минимальная выборка минут, ниже которой «гол+пас за 90» не показываем
+MIN_MINUTES_FOR_RATE = 300
 
 
 def _prepare_photo(cfg: Config, client: TmClient, player_id: str, src: str | None) -> str | None:
@@ -52,6 +55,46 @@ def _prepare_photo(cfg: Config, client: TmClient, player_id: str, src: str | Non
     return f"photos/{player_id}.webp"
 
 
+def _prepare_logo(cfg: Config, client: TmClient, club_id: str, src: str | None) -> str | None:
+    """Скачивает герб клуба и уменьшает до высоты logo_height."""
+    if not src or not club_id:
+        return None
+    logos_dir = cfg.site_dir / "logos"
+    logos_dir.mkdir(parents=True, exist_ok=True)
+    target = logos_dir / f"{club_id}.webp"
+    if target.exists() and target.stat().st_size > 0:
+        return f"logos/{club_id}.webp"
+
+    try:
+        raw = client.download(src)
+    except Exception as exc:
+        log.warning("герб %s: %s", club_id, exc)
+        return None
+
+    height = int(cfg.section("site").get("logo_height", 40))
+    try:
+        image = Image.open(io.BytesIO(raw)).convert("RGBA")
+        ratio = height / image.height
+        width = max(1, int(image.width * ratio))
+        image = image.resize((width, height), Image.LANCZOS)
+        image.save(target, "WEBP", quality=90, method=4)
+    except Exception as exc:
+        log.warning("не смог обработать герб %s: %s", club_id, exc)
+        return None
+    return f"logos/{club_id}.webp"
+
+
+def _rate(minutes: int, apps: int, goals: int, assists: int) -> dict:
+    """Производные метрики: минуты на матч и результативность за 90 минут."""
+    per_match = round(minutes / apps, 1) if apps else 0.0
+    if minutes >= MIN_MINUTES_FOR_RATE:
+        ga90 = round((goals + assists) / minutes * 90, 2)
+    else:
+        ga90 = None
+    return {"min_per_match": per_match, "ga_per_90": ga90}
+
+
+
 def build_site(cfg: Config, store: Store, client: TmClient) -> None:
     site_dir = cfg.site_dir
     data_dir = site_dir / "data"
@@ -68,9 +111,12 @@ def build_site(cfg: Config, store: Store, client: TmClient) -> None:
     rows = store.players()
     players: list[dict] = []
     season_counter: Counter[str] = Counter()
+    top_leagues = {str(code) for code in cfg.list_section("top_leagues")}
+    league_top_counter: Counter[str] = Counter()
 
     for index, row in enumerate(rows, 1):
         photo = _prepare_photo(cfg, client, row["id"], row["photo_src"])
+        logo = _prepare_logo(cfg, client, row["club_id"], row["club_logo_src"])
         competitions = [
             {
                 "id": c["competition_id"],
@@ -86,6 +132,14 @@ def build_site(cfg: Config, store: Store, client: TmClient) -> None:
         if season_label:
             season_counter[season_label] += 1
 
+        apps = row["apps"] or 0
+        goals = row["goals"] or 0
+        assists = row["assists"] or 0
+        minutes = row["minutes"] or 0
+        top = str(row["league_id"] or "") in top_leagues
+        if top:
+            league_top_counter[row["league"] or ""] += 1
+
         players.append(
             {
                 "id": row["id"],
@@ -94,15 +148,22 @@ def build_site(cfg: Config, store: Store, client: TmClient) -> None:
                 "full": row["full_name"] or "",
                 "photo": photo,
                 "club": row["club"] or "",
+                "club_logo": logo,
                 "league": row["league"] or "",
+                "league_id": row["league_id"] or "",
+                "top_league": top,
                 "country": row["country"] or "",
                 "position": row["position"] or "",
                 "age": row["age"],
                 "season": season_label,
-                "apps": row["apps"] or 0,
-                "goals": row["goals"] or 0,
-                "assists": row["assists"] or 0,
-                "minutes": row["minutes"] or 0,
+                "apps": apps,
+                "goals": goals,
+                "assists": assists,
+                "minutes": minutes,
+                "value": row["market_value"],
+                "value_prev": row["market_value_prev"],
+                "value_date": row["market_value_date"],
+                "metrics": _rate(minutes, apps, goals, assists),
                 "nt": {
                     "apps": row["nt_apps"] or 0,
                     "goals": row["nt_goals"] or 0,
@@ -117,17 +178,20 @@ def build_site(cfg: Config, store: Store, client: TmClient) -> None:
             log.info("  фото/данные: %d/%d", index, len(rows))
 
     season = season_counter.most_common(1)[0][0] if season_counter else ""
+    bot = (cfg.section("site").get("bot") or "").lstrip("@")
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "season": season,
         "seasons": [label for label, _ in season_counter.most_common()],
         "count": len(players),
+        "bot": bot,
         "players": players,
     }
     (data_dir / "players.json").write_text(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
 
+    top_players = sum(1 for p in players if p["top_league"])
     meta = {
         "generated_at": payload["generated_at"],
         "season": season,
@@ -136,9 +200,17 @@ def build_site(cfg: Config, store: Store, client: TmClient) -> None:
         "total_goals": sum(p["goals"] for p in players),
         "total_assists": sum(p["assists"] for p in players),
         "total_minutes": sum(p["minutes"] for p in players),
+        "top_league_count": top_players,
+        "top_leagues": [
+            {"name": name, "count": count}
+            for name, count in league_top_counter.most_common()
+        ],
+        "bot": bot,
         "source": cfg.base_url,
     }
     (data_dir / "meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8"
     )
-    log.info("сайт: %d игроков, сезон %s", len(players), season)
+    log.info(
+        "сайт: %d игроков, сезон %s, в топ-лигах %d", len(players), season, top_players
+    )

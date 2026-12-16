@@ -5,6 +5,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
+# при изменении схемы увеличить: база производная и пересоздаётся из кэша
+SCHEMA_VERSION = 2
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS players (
     id TEXT PRIMARY KEY,
@@ -16,6 +19,7 @@ CREATE TABLE IF NOT EXISTS players (
     tm_url TEXT,
     club TEXT,
     club_id TEXT,
+    club_logo_src TEXT,
     league TEXT,
     league_id TEXT,
     country TEXT,
@@ -33,6 +37,9 @@ CREATE TABLE IF NOT EXISTS players (
     nt_goals INTEGER DEFAULT 0,
     nt_assists INTEGER DEFAULT 0,
     nt_minutes INTEGER DEFAULT 0,
+    market_value INTEGER,
+    market_value_prev INTEGER,
+    market_value_date TEXT,
     last_match TEXT,
     updated_at TEXT
 );
@@ -57,9 +64,11 @@ CREATE TABLE IF NOT EXISTS meta (
 
 PLAYER_FIELDS = [
     "id", "first_name", "last_name", "full_name", "photo", "photo_src", "tm_url",
-    "club", "club_id", "league", "league_id", "country", "country_id", "position",
+    "club", "club_id", "club_logo_src", "league", "league_id", "country", "country_id", "position",
     "birth", "age", "season_id", "season_label", "apps", "goals", "assists", "minutes",
-    "nt_apps", "nt_goals", "nt_assists", "nt_minutes", "last_match", "updated_at",
+    "nt_apps", "nt_goals", "nt_assists", "nt_minutes",
+    "market_value", "market_value_prev", "market_value_date",
+    "last_match", "updated_at",
 ]
 
 
@@ -68,6 +77,14 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
+            self.conn.executescript(
+                "DROP TABLE IF EXISTS players;"
+                "DROP TABLE IF EXISTS player_competitions;"
+                "DROP TABLE IF EXISTS meta;"
+            )
+            self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
 

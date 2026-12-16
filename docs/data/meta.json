@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-15T15:52:42+00:00",
+ "generated_at": "2026-12-16T08:24:13+00:00",
  "season": "2026",
  "seasons": [
   "2026",
@@ -9,5 +9,25 @@
  "total_goals": 474,
  "total_assists": 313,
  "total_minutes": 303162,
+ "top_league_count": 5,
+ "top_leagues": [
+  {
+   "name": "Лига 1",
+   "count": 2
+  },
+  {
+   "name": "Суперлига",
+   "count": 1
+  },
+  {
+   "name": "ЛаЛига",
+   "count": 1
+  },
+  {
+   "name": "Лига betclic",
+   "count": 1
+  }
+ ],
+ "bot": "rufootbot",
  "source": "https://www.transfermarkt.world"
 }

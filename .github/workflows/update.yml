@@ -1,0 +1,59 @@
+name: Обновление данных
+
+# Понедельник 00:00 по Новосибирску (UTC+7) = воскресенье 17:00 UTC.
+# Плюс кнопка ручного запуска во вкладке Actions.
+on:
+  schedule:
+    - cron: "0 17 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Код
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Зависимости
+        run: pip install -r requirements.txt
+
+      # Кэш Transfermarkt: список игроков и статистика переиспользуются между
+      # прогонами, поэтому еженедельный запуск занимает минуты, а не полчаса.
+      - name: Кэш данных
+        uses: actions/cache@v4
+        with:
+          path: data/cache
+          key: rusfoot-cache-${{ github.run_id }}
+          restore-keys: |
+            rusfoot-cache-
+
+      - name: Сбор данных и сайта
+        run: python run.py
+
+      - name: Публикация
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          if git diff --cached --quiet; then
+            echo "Изменений в данных нет — публиковать нечего."
+            exit 0
+          fi
+          git commit -m "Обновление данных $(date -u +%Y-%m-%d)"
+          git push

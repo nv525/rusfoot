@@ -13,6 +13,7 @@ from .discovery import discover
 from .stats import get_stats
 from .store import Store
 from .tm import TmClient
+from .values import get_value
 
 log = logging.getLogger("rusfoot")
 
@@ -96,6 +97,7 @@ def run(
             skipped += 1
             continue
 
+        value = get_value(cfg, client, pid, force=force_stats)
         first, last = split_name(player.get("name", ""))
         season_id = stats.get("season_id")
         record = {
@@ -108,6 +110,7 @@ def run(
             "tm_url": player.get("tm_url"),
             "club": player.get("club"),
             "club_id": player.get("club_id"),
+            "club_logo_src": player.get("club_logo"),
             "league": player.get("league"),
             "league_id": player.get("league_id"),
             "country": player.get("country"),
@@ -125,6 +128,9 @@ def run(
             "nt_goals": (stats.get("nt") or {}).get("goals", 0),
             "nt_assists": (stats.get("nt") or {}).get("assists", 0),
             "nt_minutes": (stats.get("nt") or {}).get("minutes", 0),
+            "market_value": (value or {}).get("value"),
+            "market_value_prev": (value or {}).get("prev"),
+            "market_value_date": (value or {}).get("date"),
             "last_match": stats.get("last_match"),
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
