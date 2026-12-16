@@ -77,7 +77,8 @@ src/store.py         SQLite-хранилище
 src/build_site.py    генерация docs/ (JSON + фото + гербы + фронтенд)
 src/deploy.py        публикация на GitHub Pages
 setup_bot.py         настройка кнопки меню и описаний Telegram-бота
-.github/workflows/   еженедельное обновление через GitHub Actions
+schedule.ps1         задача Планировщика Windows: обновление по понедельникам
+.github/workflows/   ручной запуск и self-hosted раннер
 webapp/              исходники Mini App (index.html, app.js, styles.css)
 docs/                собранный сайт (его и отдаёт GitHub Pages)
 data/                кэш, база, логи (в git не попадает)
@@ -119,17 +120,30 @@ Username бота для ссылок «Поделиться» задаётся 
 
 ## Обновление данных
 
-По понедельникам в 00:00 по Новосибирску данные обновляет GitHub Actions
-(`.github/workflows/update.yml`, cron `0 17 * * 0` UTC). Он собирает данные, коммитит `docs/` и пушит в `main`.
+**Еженедельно по понедельникам в 00:00 по местному времени (Новосибирск, UTC+7)** — задача Планировщика Windows:
 
-Запустить принудительно:
+```bat
+powershell -ExecutionPolicy Bypass -File schedule.ps1
+```
 
-* на GitHub — вкладка **Actions** → «Обновление данных» → **Run workflow**;
-* локально — `run.bat --deploy` (сайт обновится через минуту после пуша).
+Задача будит компьютер, если он спит, и запускает `run.bat --deploy`. Проверить и удалить:
 
-Важно: запуски из GitHub идут с IP дата-центров, и Transfermarkt иногда отвечает им 403/429.
-Если так случится, workflow упадёт с ошибкой, а сайт останется на предыдущих данных —
-в этом случае обновите локально `run.bat --deploy` или настройте self-hosted runner.
+```bat
+Start-ScheduledTask -TaskName "RusFoot - обновление данных"
+powershell -ExecutionPolicy Bypass -File schedule.ps1 -Remove
+powershell -ExecutionPolicy Bypass -File schedule.ps1 -Time 06:30   :: другое время
+```
+
+**Принудительно** — `run.bat --deploy` в любой момент.
+
+### Почему не GitHub Actions по расписанию
+
+Запуски на `ubuntu-latest` получают от Transfermarkt `403 Request blocked` (CloudFront
+блокирует IP дата-центров GitHub) — проверено, блокируются и `transfermarkt.world`, и `transfermarkt.com`.
+Workflow в `.github/workflows/update.yml` оставлен для ручного запуска и для случая
+[self-hosted runner](https://docs.github.com/actions/hosting-your-own-runners):
+если установить раннер на этот компьютер, задать переменную репозитория `RUNNER` со значением
+`self-hosted`, то «Run workflow» будет выполняться на нём — с домашним IP, без блокировки.
 
 ## Ограничения
 
