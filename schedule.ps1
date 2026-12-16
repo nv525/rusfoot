@@ -1,6 +1,9 @@
 # Задача Планировщика Windows: обновление данных каждый понедельник в 00:00
 # по местному времени (на этом компьютере — Новосибирск, UTC+7).
 #
+# Необязательно: основное расписание живёт в GitHub Actions и работает без
+# включённого компьютера. Этот скрипт — запасной вариант «на всякий случай».
+#
 #   powershell -ExecutionPolicy Bypass -File schedule.ps1
 #   powershell -ExecutionPolicy Bypass -File schedule.ps1 -Time 06:30
 #   powershell -ExecutionPolicy Bypass -File schedule.ps1 -Remove
